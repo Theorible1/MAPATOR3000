@@ -372,17 +372,49 @@ function brancherVue() {
   }));
 }
 
+// ───────────── onglet « Mon export » (explication + ce que chacun a déjà apporté) ─────────────
+
+function vueExport() {
+  const par = {};
+  DONNEES.manches.filter(m => m.pays).forEach(m => {        // seules les manches dont le lieu est connu comptent
+    const p = par[m.id] || (par[m.id] = { n: 0, pays: new Set(), der: null });
+    p.n++; p.pays.add(m.pays); if (p.der === null || m.d > p.der) p.der = m.d;   // m.d : numéro de jour du tableur
+  });
+  const lignes = JOUEURS.filter(j => j.actif).map(j => ({ j, p: par[j.id] || { n: 0, pays: new Set(), der: null } }))
+    .sort((a, b) => b.p.n - a.p.n);
+  const total = lignes.reduce((s, l) => s + l.p.n, 0), nPays = new Set(DONNEES.manches.map(m => m.pays).filter(Boolean)).size;
+  return `<section class="carte"><h2>${titre("Pourquoi un export ?", "", "", "jumelles")}</h2>
+    <p>Le classement par pays se nourrit des lieux que chacun a joués. Sur la page, les lieux viennent du fichier d'export MapTap de chaque joueur.
+    Moins on joue, moins il y a de lieux par pays, et plus les moyennes par pays bougent au moindre hasard. Plus il y a de joueurs qui donnent leur export,
+    plus la carte se remplit.</p>
+    <p class="petit">Aujourd'hui : ${total.toLocaleString("fr-FR")} lieux, ${nPays} pays.</p></section>
+  <section class="carte"><h2>${titre("Comment faire", "4 étapes, 2 minutes", "", "boussole")}</h2>
+    <ol class="etapes">
+      <li>Ouvre <a href="https://maptap.gg/profile#settings" target="_blank" rel="noopener">maptap.gg</a> dans un navigateur et connecte-toi à ton compte.</li>
+      <li>Va dans ton profil, rubrique réglages (<em>Settings</em>).</li>
+      <li>Clique sur le bouton qui télécharge l'historique (<em>Download history</em>). Un fichier au format CSV est enregistré sur ton appareil.</li>
+      <li>Envoie ce fichier tel quel à Quentin en message privé. Ne le renomme pas et ne l'ouvre pas pour le modifier.</li>
+    </ol>
+    <p class="petit">Le fichier contient, pour chaque jour joué : la date, le score, et pour chacune des 5 manches le lieu, le score et l'écart en km. Pas de nom, pas d'adresse e-mail dans les colonnes.
+    Tu peux le renvoyer de temps en temps pour ajouter tes derniers jours : un jour déjà intégré ne change rien.</p></section>
+  <section class="carte"><h2>${titre("Ce que chacun a déjà apporté", "lieux connus sur la page", "", "repere")}</h2>
+    <div class="defil"><table><thead><tr><th>Joueur</th><th class="num">Lieux</th><th class="num">Pays</th><th class="num">Dernier jour</th></tr></thead><tbody>
+    ${lignes.map(({ j, p }) => `<tr><td>${qui(j.id)}</td><td class="num">${p.n}</td><td class="num">${p.pays.size}</td><td class="num">${p.der !== null ? esc(mvLibelleDate(p.der)) : "–"}</td></tr>`).join("")}
+    </tbody></table></div></section>`;
+}
+
 // ───────────── navigation ─────────────
 
 function afficher() {
-  const onglet = location.hash === "#joueur" ? "joueur" : location.hash === "#vue" ? "vue" : "resume";
+  const onglet = location.hash === "#joueur" ? "joueur" : location.hash === "#vue" ? "vue" : location.hash === "#export" ? "export" : "resume";
   document.querySelectorAll("nav.menu a").forEach(a => { if (a.dataset.onglet === onglet) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const c = document.getElementById("contenu"), t = document.getElementById("titre");
   if (onglet === "resume") { t.textContent = "Le QG des explorateurs"; c.innerHTML = vueResume(); appliquerReplis(); }
   else if (onglet === "joueur") {
     t.textContent = "Le passeport de chaque joueur"; c.innerHTML = vueJoueur();
     document.getElementById("choix-joueur").addEventListener("change", fiche); fiche();
-  } else { t.textContent = "Carte blanche"; c.innerHTML = vueCarte(); brancherVue(); resultat(); }
+  } else if (onglet === "export") { t.textContent = "Donne ton export, remplis la carte"; c.innerHTML = vueExport(); }
+  else { t.textContent = "Carte blanche"; c.innerHTML = vueCarte(); brancherVue(); resultat(); }
 }
 
 function installer(doc) {
