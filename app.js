@@ -372,22 +372,46 @@ function brancherVue() {
   }));
 }
 
-// ───────────── onglet « Mon export » (explication + ce que chacun a déjà apporté) ─────────────
+// ───────────── onglet « Mon export » : les jours joués dont on ne connaît pas les lieux, et à qui demander l'export ─────────────
+// Les 5 lieux d'un jour sont les mêmes pour tous : l'export de n'importe quel joueur qui a joué ce jour-là les donne à tout le monde.
+// m.d et j.d sont des numéros de jour du tableur (mvLibelleDate les écrit en JJ/MM/AAAA).
 
 function vueExport() {
-  const par = {};
-  DONNEES.manches.filter(m => m.pays).forEach(m => {        // seules les manches dont le lieu est connu comptent
-    const p = par[m.id] || (par[m.id] = { n: 0, pays: new Set(), der: null });
-    p.n++; p.pays.add(m.pays); if (p.der === null || m.d > p.der) p.der = m.d;   // m.d : numéro de jour du tableur
-  });
-  const lignes = JOUEURS.filter(j => j.actif).map(j => ({ j, p: par[j.id] || { n: 0, pays: new Set(), der: null } }))
-    .sort((a, b) => b.p.n - a.p.n);
-  const total = lignes.reduce((s, l) => s + l.p.n, 0), nPays = new Set(DONNEES.manches.map(m => m.pays).filter(Boolean)).size;
+  const avecLieux = new Set(DONNEES.manches.filter(m => m.pays).map(m => m.d));
+  const parJour = {};
+  DONNEES.jours.forEach(j => { if (!avecLieux.has(j.d)) (parJour[j.d] = parJour[j.d] || []).push(j.id); });
+  const trous = Object.keys(parJour).map(Number).sort((a, b) => b - a);           // du plus récent au plus ancien
+  const parties = trous.reduce((s, d) => s + parJour[d].length, 0);
+  const lignes = JOUEURS.filter(j => j.actif).map(j => {
+    const sesJours = trous.filter(d => parJour[d].indexOf(j.id) >= 0);
+    return { j, n: sesJours.length, der: sesJours.length ? sesJours[0] : null };
+  }).sort((a, b) => b.n - a.n || (b.der || 0) - (a.der || 0));
+  // Le moins d'exports possible pour tout combler (choix glouton : à chaque tour, celui qui comble le plus de jours restants).
+  const reste = new Set(trous), suffit = [];
+  while (reste.size) {
+    let best = null, nb = 0;
+    JOUEURS.forEach(j => { const k = [...reste].filter(d => parJour[d].indexOf(j.id) >= 0).length; if (k > nb) { best = j.id; nb = k; } });
+    if (!best) break;
+    suffit.push([best, nb]); [...reste].forEach(d => { if (parJour[d].indexOf(best) >= 0) reste.delete(d); });
+  }
+  const tuiles = `<div class="kpis">
+    <div class="tuile-kpi"><div class="lib">Jours sans lieux</div><div class="val">${trous.length}</div><div class="note">joués, mais lieux inconnus</div></div>
+    <div class="tuile-kpi"><div class="lib">Parties hors suivi</div><div class="val">${parties}</div><div class="note">absentes du suivi par pays</div></div>
+    <div class="tuile-kpi"><div class="lib">Exports qui suffiraient</div><div class="val">${suffit.length}</div><div class="note">${suffit.map(([id]) => esc(NOM[id] || id)).join(", ") || "rien à combler"}</div></div>
+  </div>`;
   return `<section class="carte"><h2>${titre("Pourquoi un export ?", "", "", "jumelles")}</h2>
-    <p>Le classement par pays se nourrit des lieux que chacun a joués. Sur la page, les lieux viennent du fichier d'export MapTap de chaque joueur.
-    Moins on joue, moins il y a de lieux par pays, et plus les moyennes par pays bougent au moindre hasard. Plus il y a de joueurs qui donnent leur export,
-    plus la carte se remplit.</p>
-    <p class="petit">Aujourd'hui : ${total.toLocaleString("fr-FR")} lieux, ${nPays} pays.</p></section>
+    <p>Les 5 lieux du jour sont les mêmes pour tout le monde. La page les tire de l'export MapTap de Quentin : les jours où Quentin ne joue pas,
+    les lieux manquent, et les parties de ce jour-là ne comptent pas dans le suivi par pays, pour personne. L'export d'un seul joueur qui a joué ce jour-là
+    suffit à combler le trou pour tous.</p></section>
+  ${tuiles}
+  <section class="carte"><h2>${titre("À qui demander son export", "jours que son export comblerait", "Nombre de jours sans lieux connus où ce joueur a posté un score. Les jours se recoupent : un export comble les jours de tous les joueurs qui ont joué ce jour-là.", "repere")}</h2>
+    ${trous.length ? `<div class="defil"><table><thead><tr><th>Joueur</th><th class="num">Jours comblés</th><th class="num">Le plus récent</th></tr></thead><tbody>
+    ${lignes.map(({ j, n, der }) => `<tr><td>${qui(j.id)}</td><td class="num"><b>${n}</b></td><td class="num">${der !== null ? esc(mvLibelleDate(der)) : "–"}</td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="vide">Aucun trou : tous les jours joués ont leurs lieux.</div>`}</section>
+  ${trous.length ? `<section class="carte" data-sec="export-jours" data-replie="1"><h2>${titre("Les jours sans lieux", trous.length + " jours, du plus récent au plus ancien", "Le jour en cours se comble tout seul si Quentin joue ce jour-là.", "carte")}</h2>
+    <div class="defil"><table><thead><tr><th>Jour</th><th>Qui a joué</th></tr></thead><tbody>
+    ${trous.map(d => `<tr><td class="num">${esc(mvLibelleDate(d))}</td><td>${parJour[d].map(qui).join(" ")}</td></tr>`).join("")}
+    </tbody></table></div></section>` : ""}
   <section class="carte"><h2>${titre("Comment faire", "4 étapes, 2 minutes", "", "boussole")}</h2>
     <ol class="etapes">
       <li>Ouvre <a href="https://maptap.gg/profile#settings" target="_blank" rel="noopener">maptap.gg</a> dans un navigateur et connecte-toi à ton compte.</li>
@@ -396,11 +420,7 @@ function vueExport() {
       <li>Envoie ce fichier tel quel à Quentin en message privé. Ne le renomme pas et ne l'ouvre pas pour le modifier.</li>
     </ol>
     <p class="petit">Le fichier contient, pour chaque jour joué : la date, le score, et pour chacune des 5 manches le lieu, le score et l'écart en km. Pas de nom, pas d'adresse e-mail dans les colonnes.
-    Tu peux le renvoyer de temps en temps pour ajouter tes derniers jours : un jour déjà intégré ne change rien.</p></section>
-  <section class="carte"><h2>${titre("Ce que chacun a déjà apporté", "lieux connus sur la page", "", "repere")}</h2>
-    <div class="defil"><table><thead><tr><th>Joueur</th><th class="num">Lieux</th><th class="num">Pays</th><th class="num">Dernier jour</th></tr></thead><tbody>
-    ${lignes.map(({ j, p }) => `<tr><td>${qui(j.id)}</td><td class="num">${p.n}</td><td class="num">${p.pays.size}</td><td class="num">${p.der !== null ? esc(mvLibelleDate(p.der)) : "–"}</td></tr>`).join("")}
-    </tbody></table></div></section>`;
+    Tu peux le renvoyer de temps en temps pour combler les nouveaux trous : un jour déjà intégré ne change rien.</p></section>`;
 }
 
 // ───────────── navigation ─────────────
@@ -413,7 +433,7 @@ function afficher() {
   else if (onglet === "joueur") {
     t.textContent = "Le passeport de chaque joueur"; c.innerHTML = vueJoueur();
     document.getElementById("choix-joueur").addEventListener("change", fiche); fiche();
-  } else if (onglet === "export") { t.textContent = "Donne ton export, remplis la carte"; c.innerHTML = vueExport(); }
+  } else if (onglet === "export") { t.textContent = "Les trous de la carte"; c.innerHTML = vueExport(); appliquerReplis(); }
   else { t.textContent = "Carte blanche"; c.innerHTML = vueCarte(); brancherVue(); resultat(); }
 }
 
